@@ -1,0 +1,20 @@
+{
+  "name": "boks-og-rems",
+  "version": "1.0.0",
+  "description": "Score-tracking app for the card game 'Boks og rems' - replaces pen and paper.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "express": "^5.2.1",
+    "express-session": "^1.19.0"
+  }
+}
