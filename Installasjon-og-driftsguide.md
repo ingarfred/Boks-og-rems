@@ -83,18 +83,55 @@ Dette er den enkleste måten å komme i gang på, og krever ingenting utover det
 
 ## Del 3: Gjøre appen tilgjengelig for alle, alltid (ekte hosting)
 
-Hvis du vil at folk skal kunne bruke appen hjemmefra, uten at din datamaskin må stå på og alle må være på samme WiFi, må appen kjøre på en **server** som alltid er på og har en offentlig adresse. De vanligste, enkleste og billigste (ofte gratis for et lite prosjekt som dette) alternativene er:
+Hvis du vil at folk skal kunne bruke appen hjemmefra, uten at din datamaskin må stå på og alle må være på samme WiFi, må appen kjøre på en **server** som alltid er på og har en offentlig adresse. Denne guiden bruker **Render.com**, som er gratis å komme i gang med og kjører Node.js-apper direkte.
 
-- **Render.com** eller **Railway.app** — begge kjører Node.js-apper direkte, og har gratis nivåer som passer for dette.
-- En liten VPS (f.eks. Hetzner, DigitalOcean) hvis du vil ha full kontroll — krever litt mer teknisk oppsett.
+### A — Legg koden i et GitHub-repository
 
-### Kort om Render.com-veien (den enkleste)
+Render henter koden sin fra GitHub (det finnes ikke noe "last opp en zip-fil"-alternativ), men du slipper å installere eller bruke git på kommandolinjen — GitHubs nettside lar deg dra filer rett inn i nettleseren.
 
-1. Lag en gratis konto på [github.com](https://github.com) og legg kodefilene mine i et nytt repository der (jeg kan hjelpe deg klargjøre filene til dette når du er klar — å opprette selve GitHub- og Render-kontoen må du gjøre selv).
-2. Lag en gratis konto på [render.com](https://render.com) og koble den til GitHub-repositoryet.
-3. Render oppdager automatisk at det er en Node.js-app og kjører `npm install` og `npm start` for deg.
-4. Legg til en **"disk"** (permanent lagringsplass) koblet til `/data`-mappen — dette er viktig, ellers forsvinner alle spill og brukere hver gang appen restarter.
-5. Sett miljøvariabelen `SESSION_SECRET` til en tilfeldig tekststreng (så innlogginger ikke nullstilles ved hver driftsoppdatering).
-6. Trykk deploy — Render gir deg en offentlig lenke (f.eks. `https://boks-og-rems.onrender.com`) som du kan dele med venner.
+1. Pakk ut en **fersk kopi** av zip-filen jeg sendte, til en ny, egen mappe. Bruk *ikke* mappen du allerede kjører appen fra lokalt — den har fått en `node_modules`-mappe (fra `npm install`) og en `data`-mappe som vi ikke skal laste opp.
+2. Gå til [github.com](https://github.com) og logg inn.
+3. Klikk **+** oppe til høyre → **New repository**. Gi det et navn, f.eks. `boks-og-rems`. Privat eller offentlig spiller ingen rolle for Render. La feltet for README stå tomt/uhuket. Klikk **Create repository**.
+4. På den tomme repository-siden ser du en lenke som sier **"uploading an existing file"** — klikk den.
+5. Åpne den ferske, utpakkede mappen i filutforskeren, marker *alt innholdet i den* (filene og undermappene som ligger inni, ikke den ytre mappen selv — altså `server.js`, `db.js`, `package.json`, `public`, `routes`, `middleware`, `test`, osv.), og dra dem inn i opplastingsboksen på GitHub-siden.
+6. Skriv en kort commit-melding nederst (f.eks. "Første opplasting") og klikk **Commit changes**.
 
-Si gjerne til meg når du er klar for dette — jeg kan forberede alt som skal inn i GitHub-repositoryet og gi deg nøyaktige klikk-for-klikk-instruksjoner for Render, men selve kontoopprettelsen på GitHub/Render må du gjøre selv i din nettleser.
+### B — Lag Web Service på Render
+
+1. Logg inn på [render.com](https://render.com) → **Dashboard** → **New** → **Web Service**.
+2. Velg **Build and deploy from a Git repository**, koble til GitHub-kontoen din (du blir bedt om å godkjenne tilgang), og velg `boks-og-rems`-repositoryet.
+3. Fyll ut skjemaet:
+   - **Name**: f.eks. `boks-og-rems` — dette blir del av adressen, typisk `https://boks-og-rems.onrender.com`
+   - **Region**: velg et sted i Europa (f.eks. Frankfurt) for lavest ventetid fra Norge
+   - **Branch**: `main`
+   - **Build Command**: `npm install`
+   - **Start Command**: `npm start`
+4. Klikk **Advanced** for å utvide flere valg, og legg til en miljøvariabel:
+   - Key: `SESSION_SECRET`
+   - Value: en lang, tilfeldig tekststreng (skriv 20-30 vilkårlige tegn selv, eller be en passordgenerator om ett) — dette gjør at alle blir logget ut hver gang tjenesten restarter *hvis* du ikke setter denne, siden appen da faller tilbake til en forhåndsdefinert utviklerverdi.
+
+### C — Viktig valg: Free eller Starter (bestemmer om dataene overlever)
+
+Dette er noe jeg fikk bekreftet fra Renders egen dokumentasjon nå, og det er verdt å vite før du velger:
+
+- **Free** (0 kr/mnd): helt gratis, fungerer fint for en rask test i dag. Render kan derimot restarte en gratis tjeneste når som helst, og **gratis-nivået kan ikke ha en permanent disk koblet til seg** — SQLite-databasefilen (alle spill, brukere og score) lever da kun i et midlertidig filsystem som kan bli nullstilt uten varsel, f.eks. ved neste restart eller neste gang du oppdaterer koden.
+- **Starter** (7 USD/mnd, ca. 70-75 kr) + en liten disk (0,25 USD per GB/mnd — 1 GB holder mer enn nok, altså rundt 2-3 kr ekstra i måneden): her overlever dataene restarter og oppdateringer, fordi disken er permanent lagringsplass som følger tjenesten.
+
+**Anbefaling:** velg **Free** for selve testen i dag — helt uforpliktende. Når du og gjengen er fornøyde og vil bruke appen skikkelig over tid, bytt til **Starter** og legg til en disk (steg D under) — da unngår du å tape spilldata du bryr deg om.
+
+### D — Hvis du velger Starter: legg til en disk
+
+1. I samme "Advanced"-del av oppsettet (eller senere via tjenestens **Settings → Disks**, hvis du oppgraderer etterpå): klikk **Add Disk**.
+2. **Mount Path**: skriv nøyaktig `/opt/render/project/src/data` — dette er mappen appen allerede prøver å lagre databasen sin i, og må stemme eksakt for at disken faktisk skal brukes.
+3. **Size**: 1 GB er mer enn nok.
+4. Klikk **Add**.
+
+### E — Deploy
+
+1. Klikk **Create Web Service** (eller **Deploy Web Service**) nederst i skjemaet.
+2. Render bygger og starter appen — dette tar typisk 1-3 minutter første gang. Du følger fremdriften i en logg på skjermen.
+3. Når statusen viser **"Live"**, får du en lenke øverst (f.eks. `https://boks-og-rems.onrender.com`). Det er denne du deler med de andre spillerne — de går bare til den adressen fra sin egen telefon og registrerer seg, akkurat som lokalt.
+
+### F — Fremtidige oppdateringer
+
+Når du får en ny versjon av appen fra meg senere: pakk ut den nye zip-filen, gå til GitHub-repositoryet ditt, **Add file → Upload files**, dra inn de nye/endrede filene (dette overskriver de gamle versjonene av samme filnavn), og commit. Render oppdager endringen automatisk (auto-deploy er på som standard) og ruller ut den nye versjonen i løpet av kort tid — uten at du trenger å gjøre noe i Render selv.

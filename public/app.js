@@ -183,12 +183,72 @@ function playerLabel(p, meId) {
   return p.is_guest ? `${name} (gjest)` : name;
 }
 
-// Brukt på selve spillsiden: ditt eget navn vises i sin helhet, med "(deg)"
-// lagt til, slik at det er tydelig hvilken kolonne som er din selv om flere
-// enn du kan skrive i den.
-function playerColumnLabel(p, meId) {
-  const base = p.is_guest ? `${p.display_name} (gjest)` : p.display_name;
-  return p.user_id === meId ? `${base} (deg)` : base;
+// Brukt på selve spillsiden når det er plass til det fulle navnet (f.eks.
+// sluttresultat-banneret og stillingslisten). "Deg"/"gjest" markeres ikke
+// lenger her — hvilken kolonne som er din vises i stedet med farge
+// (`.you-col`) i selve tabellen, for å spare plass.
+function playerColumnLabel(p) {
+  return p.display_name;
+}
+
+// To eller tre forbokstaver i stedet for det fulle navnet, brukt i
+// tabellhodet på mobil hvor bredden er trang. Ett enkelt navn (ett ord)
+// vises med de tre første bokstavene i stedet, siden en enkelt forbokstav
+// ville vært for lite til å kjenne igjen hvem det er.
+function initials(name) {
+  const words = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return '';
+  if (words.length === 1) return words[0].slice(0, 3).toUpperCase();
+  return words.slice(0, 3).map((w) => w[0].toUpperCase()).join('');
+}
+
+// Liten "pop-up" med hele navnet, vist når man trykker på et forkortet
+// navn (fungerer likt på mobil ved tap og på desktop ved klikk — i tillegg
+// har elementet en vanlig title-attributt for hover på desktop).
+let activeNameTooltipEl = null;
+let activeNameTooltipDismiss = null;
+
+function hideNameTooltip() {
+  if (activeNameTooltipEl) {
+    activeNameTooltipEl.remove();
+    activeNameTooltipEl = null;
+  }
+  if (activeNameTooltipDismiss) {
+    document.removeEventListener('click', activeNameTooltipDismiss);
+    activeNameTooltipDismiss = null;
+  }
+}
+
+function showNameTooltip(anchorEl, text) {
+  hideNameTooltip();
+  const tip = document.createElement('div');
+  tip.className = 'name-tooltip';
+  tip.textContent = text;
+  document.body.appendChild(tip);
+
+  const anchorRect = anchorEl.getBoundingClientRect();
+  const tipRect = tip.getBoundingClientRect();
+  const maxLeft = window.scrollX + document.documentElement.clientWidth - tipRect.width - 6;
+  const left = Math.max(6, Math.min(anchorRect.left + window.scrollX, maxLeft));
+  const top = anchorRect.bottom + window.scrollY + 6;
+  tip.style.left = `${left}px`;
+  tip.style.top = `${top}px`;
+
+  activeNameTooltipEl = tip;
+  activeNameTooltipDismiss = (e) => {
+    if (tip.contains(e.target)) return;
+    hideNameTooltip();
+  };
+  setTimeout(() => document.addEventListener('click', activeNameTooltipDismiss), 0);
+}
+
+// Bygger den forkortede navne-cellen som brukes i tabellhodet: viser
+// forbokstaver, men lar deg trykke/holde over den for å se hele navnet
+// (inkludert om det er deg selv eller en gjest).
+function nameAbbrHtml(p, meId) {
+  const abbr = initials(p.display_name);
+  const full = p.is_guest ? `${p.display_name} (gjest)` : (p.user_id === meId ? `${p.display_name} (deg)` : p.display_name);
+  return `<span class="name-abbr" data-fullname="${escapeHtml(full)}" title="${escapeHtml(full)}">${escapeHtml(abbr)}</span>`;
 }
 
 function gameStatusLine(game, meId) {
@@ -492,7 +552,6 @@ async function renderGameContent(gameId) {
   const ongoing = game.status === 'ongoing';
   const currentRound = game.current_round_number;
   const rules = game.score_rules; // { min, max, step }
-  const myScoreForCurrent = (isParticipant && currentRound) ? me.scores[currentRound] : undefined;
   const lockedByOther = ongoing && game.editing_round !== null && game.editing_round !== activeEditRound;
 
   let quickEntry = '';
@@ -527,33 +586,18 @@ async function renderGameContent(gameId) {
         <p>${escapeHtml(game.current_round_issue.message)}</p>
       </div>
     `;
-  } else if (ongoing && currentRound && myScoreForCurrent === undefined) {
-    const roundInfo = game.rounds[currentRound - 1];
-    quickEntry = `
-      <div class="card">
-        <h3>Registrer din poengsum</h3>
-        <h2>${escapeHtml(roundInfo.name)}</h2>
-        <div class="row">
-          <input type="number" id="quick-score" class="score-input" style="width:120px;" placeholder="Poeng"
-                 min="${rules.min}" max="${rules.max}" step="${rules.step}" />
-          <button id="quick-save">Lagre</button>
-        </div>
-        <p class="hint">Poeng: ${rules.min}–${rules.max}, i femmere.</p>
-        <p class="error" id="quick-error" style="display:none;"></p>
-      </div>
-    `;
-  } else if (ongoing && currentRound) {
-    quickEntry = `
-      <div class="card">
-        <p class="hint">Du har registrert denne runden. Venter på at de andre spillerne skal fullføre …</p>
-      </div>
-    `;
   }
+  // Ellers (vanlig pågående runde, ingen problemer): ingen kort her lenger.
+  // Man legger inn sin egen poengsum på nøyaktig samme måte som man legger
+  // inn andres — direkte i tabellen under, i sin egen kolonne på den
+  // gjeldende runden. Et eget "registrer din poengsum"-kort her over
+  // stillingen var bare en duplikat inngang til det samme, og tok opp
+  // plass som er dyrebar på mobil.
 
   const winnerBanner = game.status === 'completed' ? `
     <div class="card">
       <h3>Sluttresultat</h3>
-      <h2>🏆 ${escapeHtml(game.players.filter((p) => game.winner_player_ids.includes(p.player_id)).map((p) => playerColumnLabel(p, currentUser.id)).join(', '))} vant!</h2>
+      <h2>🏆 ${escapeHtml(game.players.filter((p) => game.winner_player_ids.includes(p.player_id)).map((p) => playerColumnLabel(p)).join(', '))} vant!</h2>
     </div>
   ` : '';
 
@@ -575,7 +619,7 @@ async function renderGameContent(gameId) {
       <div class="stack" style="gap:6px;">
         ${[...game.players].sort((a, b) => a.total - b.total).map((p, idx) => `
           <div class="row between">
-            <span>${idx + 1}. ${escapeHtml(playerColumnLabel(p, currentUser.id))}${game.winner_player_ids.includes(p.player_id) ? ' 🏆' : ''}</span>
+            <span>${idx + 1}. ${escapeHtml(playerColumnLabel(p))}${game.winner_player_ids.includes(p.player_id) ? ' 🏆' : ''}</span>
             <strong>${p.total} p</strong>
           </div>
         `).join('')}
@@ -632,7 +676,7 @@ async function renderGameContent(gameId) {
     ${standings}
     <div class="card table-scroll">
       <table>
-        <thead><tr><th>Runde</th>${game.players.map((p) => `<th class="${p.user_id === currentUser.id ? 'you-col' : ''}">${escapeHtml(playerColumnLabel(p, currentUser.id))}</th>`).join('')}</tr></thead>
+        <thead><tr><th>Runde</th>${game.players.map((p) => `<th class="${p.user_id === currentUser.id ? 'you-col' : ''}">${nameAbbrHtml(p, currentUser.id)}</th>`).join('')}</tr></thead>
         <tbody>${tableRows}</tbody>
       </table>
     </div>
@@ -643,27 +687,12 @@ async function renderGameContent(gameId) {
     return api('POST', `/api/games/${gameId}/scores`, { player_id: playerId, round_number: roundNumber, score });
   }
 
-  const quickSaveBtn = document.getElementById('quick-save');
-  if (quickSaveBtn) {
-    quickSaveBtn.addEventListener('click', async () => {
-      const input = document.getElementById('quick-score');
-      const errorEl = document.getElementById('quick-error');
-      errorEl.style.display = 'none';
-      const val = Number(input.value);
-      if (!input.value || !Number.isInteger(val)) {
-        errorEl.textContent = 'Skriv inn et helt tall.';
-        errorEl.style.display = 'block';
-        return;
-      }
-      try {
-        await saveScore(me.player_id, currentRound, val);
-        await renderGameContent(gameId);
-      } catch (err) {
-        errorEl.textContent = err.message;
-        errorEl.style.display = 'block';
-      }
+  app.querySelectorAll('.name-abbr').forEach((el2) => {
+    el2.addEventListener('click', (e) => {
+      e.stopPropagation();
+      showNameTooltip(el2, el2.dataset.fullname);
     });
-  }
+  });
 
   app.querySelectorAll('.score-cell-input').forEach((input) => {
     let lastValue = input.value;

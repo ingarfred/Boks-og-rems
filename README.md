@@ -35,9 +35,24 @@ they use the app, then logs in from their own device from then on.
 ## The 16 rounds
 
 Round names/order live in `rounds.config.js`. They're already set to your
-game's real rounds ("2 korte", "1 korte + 1 lange", … "6 korte"). If you ever
-need to rename or reorder them, that's the only file to touch — nothing else
-in the app needs to change.
+game's real rounds, using "K" for korte and "L" for lange to keep the score
+table narrow on a phone screen ("2K", "1K+1L", … "6K"). If you ever need to
+rename or reorder them, that's the only file to touch — nothing else in the
+app needs to change.
+
+## App icon (add to home screen)
+
+`public/manifest.json` plus the files in `public/icons/` give the app its
+own icon when someone adds it to their home screen (iOS) or installs it as
+an app (Android/desktop Chrome) — everyone gets the same icon automatically,
+since it's served by the app itself, not something each person sets up on
+their own device. To change the icon later, replace the PNGs in
+`public/icons/` (keep the same filenames and square dimensions:
+`icon-512.png`, `icon-192.png`, `apple-touch-icon.png` at 180×180,
+`favicon-32.png`, `favicon-16.png`) — use a **full-bleed square** with no
+rounded corners or transparent margin baked in, since each platform applies
+its own corner rounding/mask on top, and a pre-rounded source can leave
+faint mismatched corners on some launchers.
 
 ## How scoring works
 
@@ -51,7 +66,6 @@ in the app needs to change.
   player who isn't looking at their phone right now. This mirrors how a
   shared paper scoresheet works: whoever's holding the "pen" can write in
   any cell.
-- A game auto-completes once every player has a score for all 16 rounds.
 - The player with the **lowest total** across all 16 rounds wins.
 - Once a game is completed, scores are locked (no more edits).
 - **Rounds are played in order.** Only the topmost not-yet-finished round can
@@ -67,8 +81,15 @@ in the app needs to change.
   table (renamed "Sluttstilling" once the game is over), so you can see how
   things stand — or ended — without scrolling through all 16 rounds or doing
   the math yourself.
-- Your own column is always labeled with your full name plus **"(deg)"**, so
-  it's clear which column is yours even though anyone can write in it.
+- **Player names in the score table are abbreviated** to 2-3 letters (e.g.
+  "Kari Nordmann" → "KN", a single-word name like "Bob" → "BOB") so the
+  columns stay narrow enough to comfortably enter scores on a phone. Tap or
+  click an abbreviated name to see the full name in a small pop-up. Your own
+  column is highlighted in color instead of a text label, so it's still
+  clear which one is yours.
+- There's no separate "enter your own score" box above the standings —
+  you enter your own score exactly the same way as anyone else's: directly
+  in your column on the current round, in the table itself.
 - You can mark other users as **favorites** (the star icon when picking
   players) — favorites are sorted to the top of the player list so your
   regular playmates are quick to find when starting a new game.

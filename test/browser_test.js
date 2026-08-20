@@ -354,23 +354,38 @@ const BASE = 'http://localhost:3000';
     const grandmaPlayerId = newGameDetail.players.find((p) => p.is_guest).player_id;
 
     const gameHtml1 = await page.content();
-    log('runde 1 ("2 korte") vises', gameHtml1.includes('2 korte'));
-    log('gjesten "Grandma (gjest)" vises som kolonne', gameHtml1.includes('Grandma (gjest)'));
-    log('eget navn vises med "(deg)" i tabellhodet', gameHtml1.includes('Eve (deg)'));
+    log('runde 1 ("2K") vises', gameHtml1.includes('<td>2K</td>'));
+    log('gjesten "Grandma" vises forkortet som "GRA" i tabellhodet (ett navn -> tre bokstaver)', gameHtml1.includes('>GRA<'));
+    log('hele gjestenavnet ligger i data-fullname for pop-up-en', gameHtml1.includes('data-fullname="Grandma (gjest)"'));
+    log('Eve sitt navn vises forkortet som "EVE"', gameHtml1.includes('>EVE<'));
+    log('eget navn+"(deg)" ligger i data-fullname for pop-up-en', gameHtml1.includes('data-fullname="Eve (deg)"'));
     log('"Sum så langt"-raden (redundant med Stilling) er fjernet', !gameHtml1.includes('Sum så langt'));
     log('"Tilbake til spill"-lenken er fjernet (menyen nederst gjør det samme)', !gameHtml1.includes('Tilbake til spill'));
+    log('det eget "registrer din poengsum"-kortet over stillingen er fjernet', !gameHtml1.includes('Registrer din poengsum'));
 
-    // quick-score input should carry the min/max/step attributes
-    const quickScoreAttrs = await page.evaluate(() => {
-      const el = document.getElementById('quick-score');
+    // Tapping the abbreviated name should pop up the full name (works both
+    // as a tap on mobile and a click on desktop).
+    await page.click(`.name-abbr[data-fullname="Eve (deg)"]`);
+    await page.waitForSelector('.name-tooltip');
+    const tooltipText = await page.textContent('.name-tooltip');
+    log('pop-up viser hele navnet når man trykker på forkortelsen', tooltipText.trim() === 'Eve (deg)');
+    await page.click('h1'); // click elsewhere to dismiss
+    await page.waitForTimeout(150);
+
+    // The score-cell-input for the current round should carry the
+    // min/max/step attributes, whether it's your own column or someone
+    // else's — there's no separate "quick entry" input anymore, you enter
+    // your own score the exact same way as everyone else's.
+    const ownCellAttrs = await page.evaluate((playerId) => {
+      const el = document.querySelector(`.score-cell-input[data-player="${playerId}"][data-round="1"]`);
       return el && { min: el.min, max: el.max, step: el.step };
-    });
-    log('poeng-input har min=0, max=450, step=5', quickScoreAttrs && quickScoreAttrs.min === '0' && quickScoreAttrs.max === '450' && quickScoreAttrs.step === '5');
+    }, evePlayerId);
+    log('poeng-input i egen kolonne har min=0, max=450, step=5', ownCellAttrs && ownCellAttrs.min === '0' && ownCellAttrs.max === '450' && ownCellAttrs.step === '5');
 
-    // Eve enters her own score (must be 0, since she'll be the only one so far —
-    // but rule only checked once everyone's in; enter something valid).
-    await page.fill('#quick-score', '25');
-    await page.click('#quick-save');
+    // Eve enters her own round-1 score directly in the table, in her own
+    // column — the same way as entering anyone else's.
+    await page.fill(`.score-cell-input[data-player="${evePlayerId}"][data-round="1"]`, '25');
+    await page.dispatchEvent(`.score-cell-input[data-player="${evePlayerId}"][data-round="1"]`, 'change');
     await page.waitForTimeout(400);
 
     // Eve also enters Grandma's round-1 score directly in the table (any
@@ -450,9 +465,11 @@ const BASE = 'http://localhost:3000';
     for (const p of pollGame.players) pg[p.user_id] = p.player_id;
     const bobPage = await ctxBob.newPage(); // reuses bob's existing logged-in session cookie
     await bobPage.goto(`${BASE}/#/game/${pollGame.id}`);
-    await bobPage.waitForSelector('#quick-score');
-    const roundOneQuickEntryHeading = await bobPage.textContent('.card h2');
-    log('runde 1 sitt "registrer poengsum"-kort vises først (før noen har scoret)', roundOneQuickEntryHeading.trim() === '2 korte');
+    await bobPage.waitForSelector('table');
+    const round2EditableBefore = await bobPage.evaluate(
+      () => document.querySelectorAll('.score-cell-input[data-round="2"]').length
+    );
+    log('runde 2 er ikke redigerbar før runde 1 er fullført', round2EditableBefore === 0);
 
     // Alice and Carol score round 1 via the API from "other devices" while
     // bob's tab just sits there. Bob himself also scores via the API (as if
@@ -462,15 +479,17 @@ const BASE = 'http://localhost:3000';
     await score(ctxCarol, pollGame.id, pg[carolId], 1, 15);
     await score(ctxBob, pollGame.id, pg[bobId], 1, 10);
 
-    await bobPage.waitForFunction(
-      () => document.body.innerText.includes('1 korte + 1 lange'),
-      { timeout: 6000 }
-    );
-    const afterPollHtml = await bobPage.content();
-    log(
-      'åpen fane oppdager selv (uten manuell refresh) at runde 2 er åpnet, via polling',
-      afterPollHtml.includes('1 korte + 1 lange')
-    );
+    let pollDetected = false;
+    try {
+      await bobPage.waitForFunction(
+        () => document.querySelectorAll('.score-cell-input[data-round="2"]').length > 0,
+        { timeout: 6000 }
+      );
+      pollDetected = true;
+    } catch (e) {
+      pollDetected = false;
+    }
+    log('åpen fane oppdager selv (uten manuell refresh) at runde 2 er åpnet, via polling', pollDetected);
     await bobPage.close();
 
     // ---- Viewer mode: someone who is NOT a participant can open a game
