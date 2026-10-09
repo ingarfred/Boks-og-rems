@@ -6,8 +6,13 @@ const { DatabaseSync } = require('node:sqlite');
 const path = require('path');
 const fs = require('fs');
 
-const dbPath = path.join(__dirname, 'data', 'cardscore.db');
-fs.mkdirSync(path.join(__dirname, 'data'), { recursive: true });
+const dataDir =
+  process.env.DATA_DIR ||
+  process.env.RAILWAY_VOLUME_MOUNT_PATH ||
+  path.join(__dirname, 'data');
+const dbPath = path.join(dataDir, 'cardscore.db');
+fs.mkdirSync(dataDir, { recursive: true });
+console.log(`Database: ${dbPath} (volum-variabel: ${process.env.RAILWAY_VOLUME_MOUNT_PATH || 'IKKE SATT'})`);
 
 const db = new DatabaseSync(dbPath);
 db.exec('PRAGMA journal_mode = WAL');
